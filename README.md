@@ -11,6 +11,7 @@ Friends join from a link or QR code. No accounts, no app install: it runs in any
 | `public/index.html` | The whole game (graphics, controls, chat, story cards) |
 | `public/pixel/index.html` | The pixel edition: the same game with a pixel art look, at `/pixel/` |
 | `public/pixel/pixel-art.js` | Draws all the pixel art (trees, ground, tents, characters, fire) when the page loads; no image files |
+| `public/pixel/pixel-church.js` | Draws the inside of the pixel edition's church: the room, its coloured light, columns, pews, altar |
 | `public/spirit-brain.js` | Ember, the campfire spirit: its personality, how it's asked things, and its storybook for when there's no AI |
 | `server.js` | Small Node.js server: serves the game, relays players between friends in the same campfire, helps voice connections start, and passes questions for Ember to an AI |
 | `ember-brains.js` | Ember's AI brains (Groq, Gemini, Claude) and switching to the next one when one hits its limit |
