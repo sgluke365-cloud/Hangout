@@ -57,7 +57,9 @@ const server = http.createServer((req, res) => {
     if (req.method !== 'POST') { res.writeHead(405); return res.end(); }
     return spiritHandler(req, res);
   }
-  const rel = url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname);
+  // the pixel edition lives at /pixel/ beside the original game
+  if (url.pathname === '/pixel') { res.writeHead(302, { Location: '/pixel/' }); return res.end(); }
+  const rel = url.pathname.endsWith('/') ? decodeURIComponent(url.pathname) + 'index.html' : decodeURIComponent(url.pathname);
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR + path.sep)) {
     res.writeHead(403);

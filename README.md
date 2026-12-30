@@ -9,11 +9,19 @@ Friends join from a link or QR code. No accounts, no app install: it runs in any
 | File | What it does |
 | --- | --- |
 | `public/index.html` | The whole game (graphics, controls, chat, story cards) |
+| `public/pixel/index.html` | The pixel edition: the same game with a pixel art look, at `/pixel/` |
+| `public/pixel/pixel-art.js` | Draws all the pixel art (trees, ground, tents, characters, fire) when the page loads; no image files |
 | `public/spirit-brain.js` | Ember, the campfire spirit: its personality, how it's asked things, and its storybook for when there's no AI |
 | `server.js` | Small Node.js server: serves the game, relays players between friends in the same campfire, helps voice connections start, and passes questions for Ember to an AI |
 | `ember-brains.js` | Ember's AI brains (Groq, Gemini, Claude) and switching to the next one when one hits its limit |
 | `package.json` | Tells Node what to install (`ws`, the WebSocket library) |
 | `render.yaml` | One-click settings for free hosting on Render |
+
+## Two looks, one campfire
+
+The original game is at `/` and the pixel edition is at `/pixel/`. They share the server, lobbies and rules, so a friend on one can sit next to a friend on the other: `/#cozy-otter-42` and `/pixel/#cozy-otter-42` are the same campfire.
+
+The pixel edition's changes to the game file are all in its drawing code and styles: the "Rendering (pixel edition)" and "The pixel world" sections of `public/pixel/index.html`, and the `pixel edition` part of its stylesheet. A change to how the game *works* has to be made in both `index.html` files. The lettering is Pixelify Sans (SIL Open Font License), embedded in the page.
 
 ## Put it online for free (Render)
 
