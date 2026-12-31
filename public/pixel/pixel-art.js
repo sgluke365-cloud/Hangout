@@ -746,5 +746,5 @@ window.PixelArt = (function () {
     return { ground: out, trees, deco, sunAt, S };
   }
 
-  return { U, Buf, bake, hex, ramp, C, mix, clamp, noise, fbm, hash, rng, canvas, fir, column, roundTree, airyTree, bush, stump, boulder, standingStone, tent, lampPost, barrel, crate, woodpile, guitar, mushroom, avatar, paintAvatar, flame, snap, toPixels, fromDrawing, buildWorld, nearest };
+  return { U, clump, limb, under, Buf, bake, hex, ramp, C, mix, clamp, noise, fbm, hash, rng, canvas, fir, column, roundTree, airyTree, bush, stump, boulder, standingStone, tent, lampPost, barrel, crate, woodpile, guitar, mushroom, avatar, paintAvatar, flame, snap, toPixels, fromDrawing, buildWorld, nearest };
 })();

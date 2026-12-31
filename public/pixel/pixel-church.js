@@ -462,5 +462,5 @@ window.PixelChurch = (function () {
     return p.bake(w / 2, 28);
   }
 
-  return { EXT, sideAltar, font, confessional, heap, W, H, R, G, X, Y, room, light, shaft, column, arch, pew, brokenPew, altar, roseGlass };
+  return { Pair, tone, dim, EXT, sideAltar, font, confessional, heap, W, H, R, G, X, Y, room, light, shaft, column, arch, pew, brokenPew, altar, roseGlass };
 })();

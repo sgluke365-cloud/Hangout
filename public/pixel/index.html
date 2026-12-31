@@ -1058,6 +1058,7 @@ body.ember-on #log { bottom: calc(172px + env(safe-area-inset-bottom, 0px)); }
 <script src="../spirit-brain.js"></script>
 <script src="pixel-art.js"></script>
 <script src="pixel-church.js"></script>
+<script src="pixel-otherwhere.js"></script>
 <script>
 (() => {
 'use strict';
@@ -1424,14 +1425,17 @@ let ctx = hi;                                      // whichever canvas is being 
 const dark = document.createElement('canvas'), dctx = dark.getContext('2d');
 // PXS: how many screen pixels one art pixel takes, always a whole number so the pixels stay square
 let VW = 0, VH = 0, DPR = 1, ZOOM = 1, PXS = 4;
+let owView = false;   // in the Otherwhere the view steps back, so the sky and the islands fit
 function resize() {
   DPR = Math.min(3, window.devicePixelRatio || 1);
   VW = window.innerWidth; VH = window.innerHeight;
   cv.width = Math.round(VW * DPR); cv.height = Math.round(VH * DPR);
   dark.width = Math.round(VW / 2); dark.height = Math.round(VH / 2);
   PXS = Math.max(1, Math.round(clamp(Math.min(VW, VH) / 620, 0.82, 1.4) * 2 * DPR));
+  if (owView && (PXS - 1) / (2 * DPR) >= 0.62) PXS -= 1;
   ZOOM = PXS / (2 * DPR);
 }
+function setOwView(on) { if (on === owView) return; owView = on; resize(); }
 window.addEventListener('resize', resize);
 resize();
 
@@ -2317,7 +2321,7 @@ window.campfireVoiceDebug = () => ({
 // ===== Forest scares =====
 // Linger in the deep forest and something starts watching from the trees.
 // Stay a few seconds more and it jumps out. Can be turned off in the ? panel.
-const VERSION = 'Pixel v1.1';
+const VERSION = 'Pixel v1.2';
 const REDUCED_MOTION = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } })();
 const SCARE_LEN = 2.3, SCARE_FREEZE = 1.5, SCARE_COOLDOWN = 90;
 const scare = {
@@ -4917,6 +4921,26 @@ const SPIRIT = { x: ISLE.x, y: ISLE.y };                 // the spirit fire, whi
 const RIFT = { x: ISLE.x, y: ISLE.y - 185 };             // the way home (x/y is the spot under it)
 const OW_SPAWN = { x: ISLE.x, y: ISLE.y + 140 };
 const OW_STONES = RIT_STONES.map((s, i) => { const a = RIT_ANGLES[i] * Math.PI / 180; return { x: Math.round(SPIRIT.x + Math.cos(a) * 118), y: Math.round(SPIRIT.y + Math.sin(a) * 118 * RIT_Y), color: s.color, rgb: s.rgb }; });
+// Pixel edition: four smaller islands round the main one, joined to it by steps of light. The main island's
+// shore, fire, crystals and way home are exactly where the original has them, so friends on either version meet.
+const owAt = (x, y, o) => Object.assign({ x: ISLE.x + x, y: ISLE.y + y }, o);
+const OW_ISLES = { spires: owAt(-640, -70, { rx: 160, ry: 108 }), disc: owAt(576, -104, { rx: 152, ry: 104 }), garden: owAt(384, 404, { rx: 172, ry: 116 }), tree: owAt(-404, 372, { rx: 122, ry: 82 }) };
+const OW_STAIRS = [[[-290, -14], [-358, 8], [-426, -12], [-496, -58]], [[290, -30], [342, -28], [396, -54], [444, -92]], [[202, 146], [262, 186], [292, 240], [334, 306]], [[-202, 146], [-264, 180], [-302, 230], [-346, 308]]].map(l => l.map(([x, y]) => owAt(x, y)));
+// what you can't walk through out there: trunks, spires, the big lotus, crystals (x, y, half its width, half its depth)
+const OW_SOLID = [
+  [-262, -104, 13, 9], [262, -110, 13, 9], [-294, 74, 10, 8], [290, 72, 10, 8], [-176, -160, 9, 7], [-126, -184, 9, 7], [176, -162, 9, 7], [128, -184, 9, 7],
+  [-674, -112, 70, 24], [-556, -132, 30, 12], [-748, -54, 24, 11], [-600, -150, 9, 7], [-768, -96, 9, 7], [-716, -4, 9, 7],
+  [384, 398, 32, 14], [280, 372, 15, 8], [488, 352, 17, 9], [514, 428, 13, 8], [284, 452, 14, 8], [432, 484, 15, 8], [-416, 356, 24, 13]
+].map(([x, y, rx, ry]) => owAt(x, y, { rx, ry }));
+function owGround(x, y) {
+  let u = (x - ISLE.x) / (ISLE.rx - 18), v = (y - ISLE.y) / (ISLE.ry - 16); if (u * u + v * v <= 1) return true;
+  for (const k in OW_ISLES) { const I = OW_ISLES[k]; u = (x - I.x) / I.rx; v = (y - I.y) / I.ry; if (u * u + v * v <= 1) return true; }
+  for (const l of OW_STAIRS) for (let i = 1; i < l.length; i++) {
+    const a = l[i - 1], b = l[i], dx = b.x - a.x, dy = (b.y - a.y) / 0.78, k = clamp(((x - a.x) * dx + (y - a.y) / 0.78 * dy) / (dx * dx + dy * dy), 0, 1);
+    if (Math.hypot(x - a.x - dx * k, (y - a.y) / 0.78 - dy * k) < 21) return true;
+  }
+  return false;
+}
 const OW_PROMPTS = [
   'In another life, you said yes to the thing you turned down. How is that life going?',
   'Describe the you who never left your hometown. What does their Saturday look like?',
@@ -4932,23 +4956,33 @@ const OW_PROMPTS = [
 function inOther(x) { return x < OW.x1 + 200; }
 function roomOf(x) { return inChurch(x) ? 'church' : inOther(x) ? 'other' : 'camp'; }
 function blockedOther(x, y) {
-  const u = (x - ISLE.x) / (ISLE.rx - 18), v = (y - ISLE.y) / (ISLE.ry - 16);
-  if (u * u + v * v > 1) return true;
+  if (!owGround(x, y)) return true;
+  for (const s of OW_SOLID) { const u = (x - s.x) / s.rx, v = (y - s.y) / s.ry; if (u * u + v * v < 1) return true; }
   if (dist(x, y, SPIRIT.x, SPIRIT.y) < 44) return true;
   for (const s of OW_STONES) if (dist(x, y, s.x, s.y + 2) < 10) return true;
   return false;
 }
-// Tap-to-walk on the island: if the spirit fire or a crystal is in the way, go round by
-// one point on a ring outside them (whichever makes the shortest trip).
+// Tap-to-walk between the islands: the shortest way over open ground, by the stairs if need be. A tap that
+// lands a little off an island goes to the nearest spot on it.
+const OWG = { S: 14, x0: ISLE.x - 830, y0: ISLE.y - 250, cols: 116, rows: 58, g: null };
 function routeOther(x0, y0, x1, y1) {
-  let best = null, bl = 1e9;
-  for (let k = 0; k < 24; k++) {
-    const a = k / 24 * Math.PI * 2, wx = SPIRIT.x + Math.cos(a) * 172, wy = SPIRIT.y + Math.sin(a) * 172 * RIT_Y;
-    if (blocked(wx, wy) || segBlocked(x0, y0, wx, wy) || segBlocked(wx, wy, x1, y1)) continue;
-    const l = dist(x0, y0, wx, wy) + dist(wx, wy, x1, y1);
-    if (l < bl) { bl = l; best = { x: wx, y: wy }; }
+  const { S, cols, rows } = OWG, X = c => OWG.x0 + c * S, Y = r => OWG.y0 + r * S;
+  if (!OWG.g) { OWG.g = new Uint8Array(cols * rows); for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) OWG.g[r * cols + c] = blockedOther(X(c), Y(r)) ? 1 : 0; }
+  const near = (x, y, max) => { let best = -1, bd = max; for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { if (OWG.g[r * cols + c]) continue; const d = dist(x, y, X(c), Y(r)); if (d < bd) { bd = d; best = r * cols + c; } } return best; };
+  const from = near(x0, y0, 60), goal = near(x1, y1, 120); if (from < 0 || goal < 0) return [];
+  const prev = new Int32Array(cols * rows).fill(-1), q = [from]; prev[from] = from;
+  for (let i = 0; i < q.length && prev[goal] < 0; i++) {
+    const n = q[i], c = n % cols, r = (n / cols) | 0;
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const nc = c + dc, nr = r + dr, m = nr * cols + nc; if (nc < 0 || nr < 0 || nc >= cols || nr >= rows || prev[m] >= 0 || OWG.g[m]) continue;
+      if (dc && dr && (OWG.g[r * cols + nc] || OWG.g[nr * cols + c])) continue; prev[m] = n; q.push(m);
+    }
   }
-  return best ? [best] : [];
+  if (prev[goal] < 0) return [];
+  const pts = []; for (let n = goal; n !== prev[n]; n = prev[n]) pts.unshift({ x: X(n % cols), y: Y((n / cols) | 0) });
+  const out = []; let at = { x: x0, y: y0 };
+  for (let i = 0; i < pts.length;) { let j = pts.length - 1; while (j > i && segBlocked(at.x, at.y, pts[j].x, pts[j].y)) j--; at = pts[j]; out.push(at); i = j + 1; }
+  return out;
 }
 function blockedRitStone(x, y) { for (const s of RIT_STONES) if (dist(x, y, s.x, s.y + 2) < 12) return true; return false; }
 
@@ -5194,15 +5228,17 @@ function enterOther() {
   me.sit = -1;
   ritListenOff(); rit.taps = []; rit.tapProg = 0; ritSetProgress();
   Object.assign(me, { x: OW_SPAWN.x + (Math.random() - 0.5) * 120, y: OW_SPAWN.y + (Math.random() - 0.5) * 30, face: 1, target: null, arrive: null, via: [], moving: false });
-  snapCam();
+  setOwView(true); snapCam();
+  // the first time, you arrive looking up at the sky, then the view sinks to the island (not if motion is reduced)
+  if (!rit.visited && !REDUCED_MOTION) { rit.sweep = { at: performance.now(), x: ISLE.x, y: cam.y - 330 }; cam.x = rit.sweep.x; cam.y = rit.sweep.y; }
   rit.fx.length = 0;
   rit.fadeAt = performance.now(); rit.fadeRgb = '232,218,255'; rit.enterAfter = performance.now() + 1500;
   scare.forestT = 0; scare.eyes = null; scare.whispered = false;
   ritSoundWhoosh(); otherAudio(true);
-  rit.cardHidden = false;
+  rit.cardHidden = VW <= 640 || VH <= 500;   // on a phone the card would cover the sky: it waits behind its button
   if (!rit.visited) {
     rit.visited = true;
-    addLog(null, 'You step into the light between the stones and fall upward, into the Otherwhere. The orange rift leads home.', true);
+    addLog(null, 'You step into the light between the stones and fall upward, into the Otherwhere. Golden steps lead from island to island, and the orange rift leads home.', true);
   }
   sentDirty = true; pushPresence(true);
   renderStory(false); renderOwCard(false);
@@ -5210,7 +5246,7 @@ function enterOther() {
 function exitOther() {
   if (roomOf(me.x) !== 'other') return;
   Object.assign(me, { x: GLADE.x + (Math.random() - 0.5) * 30, y: GLADE.y + 64, face: 0, target: null, arrive: null, via: [], moving: false });
-  snapCam();
+  rit.sweep = null; setOwView(false); snapCam();
   rit.fx.length = 0;
   rit.fadeAt = performance.now(); rit.fadeRgb = '255,206,150'; rit.enterAfter = performance.now() + 1500;
   ritSoundWhoosh(); otherAudio(false);
@@ -5408,11 +5444,11 @@ function ritStep(dt) {
 }
 function otherTick(dt) {
   // the spirit fire burns downward from logs floating in the air
-  rit.trailAcc += dt * 40;
+  rit.trailAcc += dt * 9;
   while (rit.trailAcc > 1) {
     rit.trailAcc -= 1;
     const a = Math.random() * 6.283, r = Math.random() * 12, vh = -(50 + Math.random() * 35);
-    ritEmit({ x: SPIRIT.x + Math.cos(a) * r, y: SPIRIT.y + Math.sin(a) * r * 0.6, h: 62, vx: (Math.random() - 0.5) * 12, vh, life: (62 / -vh) * (0.85 + Math.random() * 0.2), size: 9 + Math.random() * 5, color: Math.random() < 0.65 ? '#6fb8ff' : '#a98bff', alpha: 0.75, wob: 5, ph: Math.random() * 6 });
+    ritEmit({ x: SPIRIT.x + Math.cos(a) * r, y: SPIRIT.y + Math.sin(a) * r * 0.6, h: 62, vx: (Math.random() - 0.5) * 12, vh, life: (62 / -vh) * (0.85 + Math.random() * 0.2), size: 4 + Math.random() * 3, color: Math.random() < 0.65 ? '#6fb8ff' : '#a98bff', alpha: 0.75, wob: 5, ph: Math.random() * 6 });
   }
   rit.sparkAcc += dt * 6;
   while (rit.sparkAcc > 1) {
@@ -5618,115 +5654,6 @@ function ritLightCamp(t) {
   if (fl < 1 && dist(me.x, me.y, GLADE.x, GLADE.y) < 900) { g.save(); g.fillStyle = `rgba(245,235,255,${(REDUCED_MOTION ? 0.25 : 0.55) * (1 - fl)})`; g.fillRect(0, 0, VW, VH); g.restore(); }
 }
 
-// ---- drawing: the Otherwhere ----
-const otherBg = document.createElement('canvas');
-otherBg.width = OW.w; otherBg.height = OW.h;
-(function paintOther() {
-  const g = otherBg.getContext('2d'), r = mulberry(171);
-  const X = ISLE.x - OW.x0, Y = ISLE.y - OW.y0, RX = ISLE.rx, RY = ISLE.ry;
-  // drifting clouds of colour in the void (transparent elsewhere, so the stars behind show through)
-  for (const [x, y, rr, c] of [[0.2, 0.25, 420, '91,43,191'], [0.85, 0.7, 380, '31,143,168'], [0.6, 0.1, 300, '176,48,122'], [0.1, 0.85, 300, '60,60,190']]) {
-    const gr = g.createRadialGradient(x * OW.w, y * OW.h, 0, x * OW.w, y * OW.h, rr);
-    gr.addColorStop(0, `rgba(${c},0.22)`); gr.addColorStop(1, `rgba(${c},0)`);
-    g.fillStyle = gr; g.fillRect(0, 0, OW.w, OW.h);
-  }
-  // the island's rocky underside
-  g.beginPath(); g.moveTo(X - RX, Y);
-  for (let i = 1; i < 18; i++) { const k = i / 18; g.lineTo(X - RX + 2 * RX * k, Y + RY * 0.4 + Math.pow(Math.sin(k * Math.PI), 1.3) * 190 * (0.7 + r() * 0.45)); }
-  g.lineTo(X + RX, Y); g.closePath();
-  let gr = g.createLinearGradient(0, Y, 0, Y + 280);
-  gr.addColorStop(0, '#3a2560'); gr.addColorStop(1, '#0f0820');
-  g.fillStyle = gr; g.fill();
-  g.strokeStyle = 'rgba(160,120,255,0.14)'; g.lineWidth = 2;
-  for (let k = 1; k < 6; k++) { g.beginPath(); g.ellipse(X, Y + k * 28, RX * (1 - k * 0.12), RY * (1 - k * 0.08), 0, 0.15, Math.PI - 0.15); g.stroke(); }
-  for (let i = 0; i < 12; i++) {
-    const k = 0.15 + r() * 0.7, x = X - RX + 2 * RX * k, top = Y + RY * 0.55 + Math.sin(k * Math.PI) * 140 * r(), len = 18 + r() * 34;
-    g.fillStyle = 'rgba(140,230,255,0.55)'; g.beginPath(); g.moveTo(x - 5, top); g.lineTo(x + 5, top); g.lineTo(x, top + len); g.closePath(); g.fill();
-  }
-  // the top: soft blue-violet grass
-  gr = g.createRadialGradient(X, Y, 0, X, Y, RX);
-  gr.addColorStop(0, '#477a86'); gr.addColorStop(0.65, '#33557a'); gr.addColorStop(1, '#2b3566');
-  g.save(); g.translate(X, Y); g.scale(1, RY / RX); g.fillStyle = gr; g.beginPath(); g.arc(0, 0, RX, 0, Math.PI * 2); g.fill(); g.restore();
-  g.strokeStyle = 'rgba(160,230,255,0.4)'; g.lineWidth = 3; g.beginPath(); g.ellipse(X, Y, RX, RY, 0, 0, Math.PI * 2); g.stroke();
-  for (let i = 0; i < 420; i++) {
-    const a = r() * 6.283, d = Math.sqrt(r()), x = X + Math.cos(a) * (RX - 10) * d, y = Y + Math.sin(a) * (RY - 8) * d;
-    g.strokeStyle = `rgba(${150 + r() * 60 | 0},${200 + r() * 50 | 0},235,${0.18 + r() * 0.2})`; g.lineWidth = 1.3;
-    g.beginPath(); g.moveTo(x, y); g.lineTo(x - 2, y - 6); g.moveTo(x + 2, y); g.lineTo(x + 3, y - 5); g.stroke();
-  }
-  // a worn ring round the spirit fire, like the one at home
-  g.strokeStyle = 'rgba(30,24,60,0.35)'; g.lineWidth = 22;
-  g.beginPath(); g.ellipse(SPIRIT.x - OW.x0, SPIRIT.y - OW.y0, 84, 67, 0, 0, Math.PI * 2); g.stroke();
-  for (let i = 0; i < 90; i++) {
-    const a = r() * 6.283, d = 60 + Math.sqrt(r()) * (RX - 85), x = X + Math.cos(a) * d, y = Y + Math.sin(a) * d * RY / RX;
-    g.fillStyle = r() < 0.5 ? 'rgba(170,250,255,0.85)' : 'rgba(255,170,235,0.85)';
-    g.beginPath(); g.arc(x, y, 2.2, 0, Math.PI * 2); g.fill();
-  }
-})();
-function drawOtherSky(t) {
-  // stars behind everything (they drift a little as you walk), and slow ribbons of aurora
-  const ox = (cam.x - OW.cx) * 0.05 * ZOOM, oy = (cam.y - ISLE.y) * 0.05 * ZOOM;
-  ctx.fillStyle = '#ffffff';
-  for (const s of rit.sky) {
-    const x = ((s.x * (VW + 60) - ox) % (VW + 60) + VW + 60) % (VW + 60) - 30, y = ((s.y * (VH + 60) - oy) % (VH + 60) + VH + 60) % (VH + 60) - 30;
-    ctx.globalAlpha = 0.3 + 0.55 * (0.5 + 0.5 * Math.sin(t * s.sp + s.ph));
-    ctx.fillRect(x, y, s.r, s.r);
-  }
-  ctx.globalAlpha = 1;
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  [['63,255,208', 0.1], ['138,91,255', 0.09], ['255,111,216', 0.06]].forEach(([c, a], k) => {
-    const base = VH * (0.1 + k * 0.07);
-    ctx.beginPath();
-    for (let x = 0; x <= VW + 20; x += 20) { const y = base + Math.sin(x * 0.006 + t * 0.35 + k * 2) * 26 + Math.sin(x * 0.013 - t * 0.2 + k) * 12; x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
-    for (let x = VW + 20; x >= 0; x -= 20) ctx.lineTo(x, base + 90 + Math.sin(x * 0.006 + t * 0.35 + k * 2 + 0.6) * 30);
-    ctx.closePath();
-    const ag = ctx.createLinearGradient(0, base - 30, 0, base + 120);
-    ag.addColorStop(0, `rgba(${c},0)`); ag.addColorStop(0.35, `rgba(${c},${a})`); ag.addColorStop(1, `rgba(${c},0)`);
-    ctx.fillStyle = ag; ctx.fill();
-  });
-  ctx.restore();
-}
-function drawSpiritFire(g, t) {
-  g.save(); g.translate(SPIRIT.x, SPIRIT.y);
-  for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; g.fillStyle = i % 2 ? '#7d86a8' : '#9aa2c2'; g.beginPath(); g.ellipse(Math.cos(a) * 38, Math.sin(a) * 29, 9, 6, a, 0, Math.PI * 2); g.fill(); }
-  g.fillStyle = '#1c1838'; g.beginPath(); g.ellipse(0, 0, 30, 22, 0, 0, Math.PI * 2); g.fill();
-  // the logs float above the pit, burning downward
-  const hz = 70 + Math.sin(t * 1.3) * 3;
-  g.fillStyle = 'rgba(0,0,0,0.25)'; g.beginPath(); g.ellipse(0, 4, 30, 8, 0, 0, Math.PI * 2); g.fill();
-  for (const a of [0.5, -0.5]) { g.save(); g.translate(0, -hz); g.rotate(a); g.fillStyle = '#3a2d63'; roundRect(g, -26, -5, 52, 10, 5); g.fill(); g.fillStyle = 'rgba(150,220,255,0.7)'; roundRect(g, -24, 2, 48, 3, 1.5); g.fill(); g.restore(); }
-  g.restore();
-}
-function drawOwStone(g, s) {
-  g.save(); g.translate(s.x, s.y);
-  g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.ellipse(2, 1, 10, 3.5, 0, 0, Math.PI * 2); g.fill();
-  g.fillStyle = '#b9b2e0'; g.beginPath(); g.moveTo(-7, 0); g.lineTo(-5, -20); g.lineTo(0, -28); g.lineTo(5, -21); g.lineTo(7, 0); g.closePath(); g.fill();
-  g.fillStyle = 'rgba(255,255,255,0.35)'; g.beginPath(); g.moveTo(-5, -20); g.lineTo(0, -28); g.lineTo(0, 0); g.lineTo(-7, 0); g.closePath(); g.fill();
-  g.restore();
-}
-function drawRiftBase(g) {
-  g.fillStyle = 'rgba(255,170,90,0.18)'; g.beginPath(); g.ellipse(RIFT.x, RIFT.y, 34, 10, 0, 0, Math.PI * 2); g.fill();
-}
-function ritLightOther(t, people) {
-  const flick = 1 + Math.sin(t * 5) * 0.03;
-  darkPass('rgba(16, 8, 44, 0.42)', hole => {
-    hole(SPIRIT.x, SPIRIT.y - 30, 380 * flick, 1);
-    hole(RIFT.x, RIFT.y - 46, 190, 0.9);
-    for (const s of OW_STONES) hole(s.x, s.y - 12, 60, 0.5);
-    for (const p of people) hole(p.x, p.y - 20, 80, 0.55);
-  }, true);
-  const g = ctx;
-  g.save(); g.globalCompositeOperation = 'lighter';
-  const [sx, sy] = w2s(SPIRIT.x, SPIRIT.y - 20);
-  const gr = g.createRadialGradient(sx, sy, 0, sx, sy, 230 * ZOOM * flick);
-  gr.addColorStop(0, 'rgba(120,200,255,0.3)'); gr.addColorStop(1, 'rgba(120,170,255,0)');
-  g.fillStyle = gr; g.fillRect(sx - 240 * ZOOM, sy - 240 * ZOOM, 480 * ZOOM, 480 * ZOOM);
-  const [lx, ly] = w2s(SPIRIT.x, SPIRIT.y - 64);
-  ritBlob(g, '#bfe8ff', lx, ly, 30 * ZOOM, 0.7);
-  for (const s of OW_STONES) { const [x, y] = w2s(s.x, s.y - 16); ritBlob(g, s.color, x, y, 26 * ZOOM, 0.35 + 0.15 * Math.sin(t * 1.5 + s.x)); }
-  g.restore();
-  ritDrawFx(g);
-  const [rx, ry] = w2s(RIFT.x, RIFT.y - 46), pulse = 1 + 0.04 * Math.sin(t * 2.5);
-  ritDrawDoor(g, rx, ry, 26 * ZOOM * pulse, 40 * ZOOM * pulse, 1, RIFT_PAL, rit.riftStars, t);
-}
 // labels over the world: the door's countdown, the way home, and the fade when you step through
 function ritOverlay(here) {
   const now = performance.now();
@@ -8846,6 +8773,10 @@ function step(dt, t) {
     const S = church.sweep, e = (performance.now() - S.at - 700) / 2600;
     if (e >= 1 || me.moving || !insideNow) church.sweep = null;
     else { const k = e <= 0 ? 0 : e * e * (3 - 2 * e); cam.x = S.x + (tx - S.x) * k; cam.y = S.y + (ty - S.y) * k; }
+  } else if (rit.sweep) {
+    const S = rit.sweep, e = (performance.now() - S.at - 900) / 3200;
+    if (e >= 1 || me.moving || !otherNow) rit.sweep = null;
+    else { const k = e <= 0 ? 0 : e * e * (3 - 2 * e); cam.x = S.x + (tx - S.x) * k; cam.y = S.y + (ty - S.y) * k; }
   } else { cam.x += (tx - cam.x) * ck; cam.y += (ty - cam.y) * ck; }
   // particles
   if (Math.random() < dt * 14) embers.push({ x: FIRE.x + (Math.random() - 0.5) * 24, y: FIRE.y - 20, vx: (Math.random() - 0.5) * 18, vy: -40 - Math.random() * 50, life: 1 + Math.random() * 1.4 });
@@ -8871,11 +8802,10 @@ function camTarget() {
     return [tx, ty];
   }
   if (inOther(me.x)) {
-    // keep the whole island (and the way home) in view, drifting a little as you walk;
-    // on phones, sit it lower so the story card doesn't cover the rift
-    const lift = VW <= 640 && !rit.cardHidden ? 150 / ZOOM : 0;
-    const tx = (ISLE.rx + 40) * 2 <= viewW ? ISLE.x : ISLE.x + (me.x - ISLE.x) * 0.5;
-    return [tx, ISLE.y - 30 + (me.y - ISLE.y) * 0.35 - lift];
+    // on the main island, hold it low in the view with the sky above, drifting as you walk; out on the others, follow
+    const lift = VW <= 640 && !rit.cardHidden ? 90 / ZOOM : 0, q = clamp((Math.hypot((me.x - ISLE.x) / ISLE.rx, (me.y - ISLE.y) / ISLE.ry) - 0.7) / 0.7, 0, 1), k = q * q * (3 - 2 * q);
+    const up = Math.min(viewH * 0.1, 110);
+    return [ISLE.x + (me.x - ISLE.x) * (0.42 + 0.58 * k), ISLE.y - up + (me.y - ISLE.y) * (0.4 + 0.6 * k) - lift];
   }
   if (me.sit >= 0 && VW <= 640 && VH > VW) {
     const p = $('smPanel').hidden ? $('story') : $('smPanel');
@@ -8979,22 +8909,23 @@ const css3 = (c, k = 1) => `rgb(${clamp(c[0] * k, 0, 255) | 0},${clamp(c[1] * k,
 const AMB_DUSK = [98, 114, 162], AMB_NIGHT = [46, 60, 114];
 
 // ---- putting sprites in the world ----
+let scn = loC, sunAmt = -1;   // the Otherwhere puts its sprites on a canvas of its own, under a sun of its own
 // sunny: how much of the sun reaches it (people walk through sunbeams; trees and tents always catch some)
 function put(sp, x, y, sunny = 1, alpha = 1) {
   const X = Math.round(x / 2) - px.ox - sp.ax, Y = Math.round(y / 2) - px.oy - sp.ay;
   if (X > px.w || Y > px.h || X + sp.w < 0 || Y + sp.h < 0) return;
-  loC.setTransform(1, 0, 0, 1, 0, 0); sunC.setTransform(1, 0, 0, 1, 0, 0);
-  loC.globalAlpha = alpha; loC.drawImage(sp.a, X, Y); loC.globalAlpha = 1;
-  const k = sky.sun * sunny;
+  scn.setTransform(1, 0, 0, 1, 0, 0); sunC.setTransform(1, 0, 0, 1, 0, 0);
+  scn.globalAlpha = alpha; scn.drawImage(sp.a, X, Y); scn.globalAlpha = 1;
+  const k = (sunAmt < 0 ? sky.sun : sunAmt) * sunny;
   if (k < 0.995) { sunC.globalAlpha = alpha; sunC.drawImage(sp.m, X, Y); }
   if (k > 0.01) { sunC.globalAlpha = alpha * k; sunC.drawImage(sp.s, X, Y); }
   sunC.globalAlpha = 1;
 }
 // older drawing code (the devil, fishing rods, roasting sticks): once in colour, once to hide the sun behind it
 function putDrawn(draw) {
-  ctx = loC; pxWorld(loC); loC.save(); draw(loC); loC.restore();
+  ctx = scn; pxWorld(scn); scn.save(); draw(scn); scn.restore();
   ctx = sunC; pxWorld(sunC); sunC.save(); sunC.globalAlpha = 0.35; draw(sunC); sunC.restore();
-  ctx = loC;
+  ctx = scn;
 }
 function putImg(g, img, x, y) { g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(img, Math.round(x / 2) - px.ox, Math.round(y / 2) - px.oy); }
 
@@ -9015,14 +8946,14 @@ function drawPerson(p, t, flat) {
     if (p.fish === 'bite') { g.strokeStyle = 'rgba(220,240,255,0.9)'; g.lineWidth = 2; g.beginPath(); g.ellipse(bx, by + 2, 10 + Math.sin(t * 12) * 3, 4, 0, 0, Math.PI * 2); g.stroke(); }
   });
   const sp = avSprite(p, t), sunny = flat ? 0 : world.sunAt(p.x, p.y);
-  if (!flat) { loC.setTransform(1, 0, 0, 1, 0, 0); shadowAt(p.x, p.y, p.sit ? 9 : 8, 3); }
-  else { loC.setTransform(1, 0, 0, 1, 0, 0); loC.globalAlpha = 1; shadowAt(p.x, p.y, 8, 3); }
+  if (!flat) { scn.setTransform(1, 0, 0, 1, 0, 0); shadowAt(p.x, p.y, p.sit ? 9 : 8, 3); }
+  else { scn.setTransform(1, 0, 0, 1, 0, 0); scn.globalAlpha = 1; shadowAt(p.x, p.y, 8, 3); }
   put(sp, p.x, p.y, sunny);
   if (p.sm) putDrawn(g => drawRoastStick(g, p, t));
 }
 function shadowAt(x, y, rx, ry) {
   const X = Math.round(x / 2) - px.ox, Y = Math.round(y / 2) - px.oy;
-  for (const g of [loC, sunC]) { g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = 'rgba(30,16,40,0.42)'; for (let j = -ry; j <= ry; j++) { const w = Math.round(rx * Math.sqrt(1 - (j / (ry + 0.5)) ** 2)); g.fillRect(X - w, Y + j, w * 2, 1); } }
+  for (const g of [scn, sunC]) { g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = 'rgba(30,16,40,0.42)'; for (let j = -ry; j <= ry; j++) { const w = Math.round(rx * Math.sqrt(1 - (j / (ry + 0.5)) ** 2)); g.fillRect(X - w, Y + j, w * 2, 1); } }
 }
 
 // ---- fire ----
@@ -9159,14 +9090,14 @@ function render(t) {
   const shx = rit.shake ? (Math.random() - 0.5) * rit.shake * 12 / ZOOM : 0, shy = rit.shake ? (Math.random() - 0.5) * rit.shake * 12 / ZOOM : 0;
   cam.x += shx; cam.y += shy;
   const inside = joined && inChurch(me.x), other = joined && inOther(me.x);
+  setOwView(other);
   pxBegin();
   const people = buildPeople(inside);
   ctx = loC;
   if (inside || other) {
     loC.fillStyle = inside ? '#0c0b12' : '#0b0722'; loC.fillRect(0, 0, px.w, px.h);
-    if (other) { pxScreen(loC); drawOtherSky(t); }
     if (inside) drawNave(t, people);
-    else { drawRoom(t, people); pxScreen(loC); ritLightOther(t, people); }
+    else drawOther(t, people);
   } else {
     drawCamp(t, people);
     pxScreen(loC);
@@ -9178,17 +9109,156 @@ function render(t) {
   drawOverlay(t, people, inside || other);
   cam.x -= shx; cam.y -= shy;
 }
-// out on the Otherwhere's island: drawn flat, then lit by the game's own light code
-function drawRoom(t, people) {
-  const items = [], vec = f => () => { ctx = loC; pxWorld(loC); f(); };
-  putImg(loC, art.other, OW.x0, OW.y0);
-  items.push({ y: SPIRIT.y, d: vec(() => drawSpiritFire(ctx, t)) });
-  items.push({ y: RIFT.y - 1, d: vec(() => drawRiftBase(ctx)) });
-  OW_STONES.forEach((s, i) => items.push({ y: s.y, d: () => put(art.still('ow' + i)('', g => drawOwStone(g, s), s.x, s.y, { l: 24, r: 24, t: 40, b: 12 }), s.x, s.y, 0) }));
+// ---- the Otherwhere: islands adrift over a cloud sea ----
+// The sky goes on first. The islands and everyone on them are put together on a canvas of their own, lit there
+// (their colours, times the light that falls on them, plus what glows), and laid over the sky.
+const owCv = [0, 1, 2].map(() => document.createElement('canvas')), [owS, owM, owL] = owCv, owG = owS.getContext('2d'), owMg = owM.getContext('2d'), owLg = owL.getContext('2d');
+const owRip = [], owStep = new Map();
+const OW_FLARES = [[-0.42, 60, 15], [-0.3, 128, 24], [-0.13, 92, 13], [0.02, 150, 30], [0.12, 74, 12], [0.4, 48, 22], [0.45, 142, 14], [0.31, 176, 19], [-0.47, 170, 12]].map(([x, y, l], i) => ({ x, y, l, p: i * 1.7, c: ['255,206,196', '255,232,214', '214,196,255'][i % 3] }));
+const OW_DUST = Array.from({ length: 70 }, (_, i) => ({ x: Math.random() * 1400, y: Math.random() * 1200, p: Math.random() * 9, s: 0.5 + Math.random(), k: i % 6 === 0 ? 2 : i % 3 === 0 ? 1 : 0, c: ['255,214,130', '196,160,255', '150,226,255', '255,170,220', '255,240,214'][i % 5] }));
+const OW_STREAMS = Object.values(OW_ISLES).map((I, i) => ({ I, p: Array.from({ length: 30 }, (_, k) => ({ k: k / 30 + Math.random() * 0.03, o: (Math.random() + Math.random() - 1) * 15, q: Math.random() * 6.283, c: Math.random() < 0.72 ? '255,216,128' : Math.random() < 0.5 ? '255,250,232' : '170,232,255' })) }));
+
+function drawOther(t, people) {
+  const O = art.other(), now = performance.now(), w = px.w, h = px.h;
+  for (const c of owCv) if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  for (const g of [owG, owMg, owLg]) { g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.imageSmoothingEnabled = false; }
+  owSky(t, O);
+  owG.clearRect(0, 0, w, h); sunC.setTransform(1, 0, 0, 1, 0, 0); sunC.fillStyle = '#000'; sunC.fillRect(0, 0, w, h);
+  owLg.fillStyle = '#8f86cc'; owLg.fillRect(0, 0, w, h);
+  scn = owG; sunAmt = 0.9;
+  const lay = (I, x, y) => { const X = Math.round(x / 2) - px.ox - I.sp.ax, Y = Math.round(y / 2) - px.oy - I.sp.ay; if (X > w || Y > h || X + I.sp.w < 0 || Y + I.sp.h < 0) return; owG.drawImage(I.sp.a, X, Y); sunC.drawImage(I.sp.s, X, Y); owLg.drawImage(I.light, X, Y); };
+  const pond = (G, x, y, step) => { const X = Math.round(x / 2) - px.ox - (G.w >> 1), Y = Math.round(y / 2) - px.oy - (G.h >> 1); if (X > w || Y > h || X + G.w < 0 || Y + G.h < 0) return; sunC.drawImage(G.draw(step), X, Y); };
+  const { spires, disc, garden, tree } = OW_ISLES, turn = REDUCED_MOTION ? 0 : Math.floor(t * 5);
+  lay(O.spires, spires.x, spires.y); lay(O.disc, disc.x, disc.y); lay(O.main, ISLE.x, ISLE.y); lay(O.tree, tree.x, tree.y); lay(O.garden, garden.x, garden.y);
+  pond(O.pond, ISLE.x, ISLE.y, turn); pond(O.pond2, spires.x + O.P2.x * 2, spires.y + O.P2.y * 2, turn >> 1);
+  owWater(t, now, people, O);
+  // the steps of light: they brighten under anyone near, and a slow pulse runs along them
+  for (const s of O.stairs) {
+    let near = 0; for (const p of people) near = Math.max(near, 1 - dist(p.x, p.y, s.x, s.y) / 90);
+    const bob = Math.round(Math.sin(t * 1.1 + s.i * 0.55) * 0.6) * 2, a = clamp(near, 0, 1) * 0.9 + 0.32 * Math.pow(0.5 + 0.5 * Math.sin(t * 1.4 - s.i * 0.42), 6);
+    put(s.sp, s.x, s.y + bob, 0); if (a > 0.03) { sunC.globalCompositeOperation = 'lighter'; sunC.globalAlpha = a; sunC.drawImage(s.sp.s, Math.round(s.x / 2) - px.ox - s.sp.ax, Math.round((s.y + bob) / 2) - px.oy - s.sp.ay); sunC.globalAlpha = 1; sunC.globalCompositeOperation = 'source-over'; }
+  }
+  const items = O.props.map(q => ({ y: q.y, d: () => put(q.sp, q.x, q.y, 1) }));
+  OW_STONES.forEach((s, i) => items.push({ y: s.y, d: () => put(O.crystals[i], s.x, s.y + 2, 0) }));
+  items.push({ y: SPIRIT.y - 20, d: () => put(O.well, SPIRIT.x, SPIRIT.y, 0) }, { y: SPIRIT.y + 26, d: () => owFire(t, O) });
+  items.push({ y: RIFT.y - 1, d: () => owGate(t, O) });
+  const hov = Math.round(Math.sin(t * 0.9) * 3) * 2; items.push({ y: disc.y + 2, d: () => put(O.star, disc.x, disc.y - 118 + hov, 0) });
   for (const p of people) items.push({ y: p.y, d: () => drawPerson(p, t, true) });
   items.sort((a, b) => a.y - b.y);
   for (const it of items) it.d();
+  // ---- light ----
+  owLg.globalCompositeOperation = 'lighter';
+  const pool = (x, y, r, c, a) => {
+    const X = x / 2 - px.ox, Y = y / 2 - px.oy, q = r / 2; if (X < -q || Y < -q || X > w + q || Y > h + q) return;
+    const gr = owLg.createRadialGradient(X, Y, 0, X, Y, q); gr.addColorStop(0, `rgba(${c},${a})`); gr.addColorStop(0.5, `rgba(${c},${a * 0.42})`); gr.addColorStop(1, `rgba(${c},0)`); owLg.fillStyle = gr; owLg.fillRect(X - q, Y - q, q * 2, q * 2);
+  };
+  const fl = 1 + Math.sin(t * 7) * 0.05 + Math.sin(t * 17) * 0.03;
+  pool(SPIRIT.x, SPIRIT.y - 30, 150 * fl, '120,200,255', 0.5); pool(RIFT.x, RIFT.y - 30, 150 * fl, '255,160,80', 0.6); pool(disc.x, disc.y - 60, 210, '255,206,120', 0.5); pool(garden.x, garden.y - 20, 150, '255,190,170', 0.45); pool(tree.x, tree.y - 60, 150, '255,196,110', 0.4);
+  OW_STONES.forEach(s => pool(s.x, s.y - 12, 60, s.rgb.join(), 0.42));
+  for (const p of people) pool(p.x, p.y - 24, 84, '226,206,240', 0.42);
+  owMg.clearRect(0, 0, w, h); owMg.drawImage(owS, 0, 0);
+  owG.setTransform(1, 0, 0, 1, 0, 0); owG.globalAlpha = 1;
+  owG.globalCompositeOperation = 'multiply'; owG.drawImage(owL, 0, 0);
+  owG.globalCompositeOperation = 'screen'; owG.drawImage(sunCv, 0, 0); owG.globalCompositeOperation = 'destination-in'; owG.drawImage(owM, 0, 0); owG.globalCompositeOperation = 'source-over';
+  scn = loC; sunAmt = -1;
+  loC.setTransform(1, 0, 0, 1, 0, 0); loC.globalAlpha = 1; loC.drawImage(owS, 0, 0);
+  owAir(t, now, O, fl, hov);
 }
+// rings on the water round anyone walking in the pond, and their reflections
+function owWater(t, now, people, O) {
+  const inPond = (x, y, m = 0.95) => PixelOther.pondAt((x - ISLE.x) / 2, (y - ISLE.y) / 2) < m || PixelOther.pondAt((x - OW_ISLES.spires.x) / 2 - O.P2.x, (y - OW_ISLES.spires.y) / 2 - O.P2.y, O.P2) < m;
+  sunC.save(); sunC.setTransform(1, 0, 0, 1, 0, 0);
+  for (const p of people) {
+    if (!inPond(p.x, p.y)) continue;
+    if (now - (owStep.get(p.key) || 0) > (p.moving ? 260 : 1700)) { owStep.set(p.key, now); owRip.push({ x: p.x, y: p.y, at: now, r: p.moving ? 15 : 11 }); if (owRip.length > 60) owRip.shift(); }
+    const sp = avSprite(p, t), X = Math.round(p.x / 2) - px.ox, Y = Math.round(p.y / 2) - px.oy;
+    sunC.save(); sunC.globalAlpha = 0.3; sunC.translate(X, Y + 3); sunC.scale(1, -0.8); sunC.drawImage(sp.a, -sp.ax, -sp.ay); sunC.restore();
+  }
+  OW_STONES.forEach((s, i) => { const sp = O.crystals[i]; sunC.save(); sunC.globalAlpha = 0.4; sunC.translate(Math.round(s.x / 2) - px.ox, Math.round(s.y / 2) - px.oy + 4); sunC.scale(1, -0.7); sunC.drawImage(sp.s, -sp.ax, -sp.ay); sunC.restore(); });
+  sunC.globalCompositeOperation = 'lighter';
+  for (let i = owRip.length - 1; i >= 0; i--) {
+    const q = owRip[i], e = (now - q.at) / 1300; if (e >= 1) { owRip.splice(i, 1); continue; }
+    for (const [k, a] of [[1, 0.6], [0.6, 0.35]]) { const r = (3 + q.r * e) * k, n = Math.ceil(r * 5); sunC.fillStyle = `rgba(190,226,255,${(1 - e) * a})`; for (let j = 0; j < n; j++) { const c = j / n * 6.283, x = q.x + Math.cos(c) * r * 2, y = q.y + Math.sin(c) * r * 1.3; if (inPond(x, y, 1)) sunC.fillRect(Math.round(x / 2) - px.ox, Math.round(y / 2) - px.oy, 1, 1); } }
+  }
+  sunC.restore();
+}
+// the spirit fire burns downward: logs hung in the air, and a flame that falls from them into the middle of the pond
+function owFire(t, O) {
+  const X = Math.round(SPIRIT.x / 2) - px.ox, b = Math.round(Math.sin(t * 1.3) * 1.4), Y = Math.round(SPIRIT.y / 2) - px.oy - 37 + b, im = PixelArt.flame(t, 0.98, [96, 176, 255], 1);
+  sunC.save(); sunC.setTransform(1, 0, 0, -1, X, Y - 1); sunC.globalAlpha = 0.96; sunC.drawImage(im, -32, -100); sunC.restore();   // it's all light, so only the light layer has it
+  put(O.logs, SPIRIT.x, SPIRIT.y - 76 + b * 2, 0);
+}
+// the way home: a warm swirl inside a ring of gold
+function owGate(t, O) {
+  const [x, y] = w2s(RIFT.x, RIFT.y - 50), k = 1 + 0.03 * Math.sin(t * 2.5);
+  for (const g of [scn, sunC]) { pxScreen(g); ritDrawDoor(g, x, y, 34 * ZOOM * k, 46 * ZOOM * k, 1, OW_HOME, rit.riftStars, t); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
+  put(O.gate, RIFT.x, RIFT.y, 0);
+}
+const OW_HOME = Object.assign({}, RIFT_PAL, { glow: '#1a0a02' });
+
+// ---- its sky ----
+function owSky(t, O) {
+  const S = PixelOther.SKY, w = px.w, h = px.h, dx = (cam.x - ISLE.x) / 2, dy = (cam.y - (ISLE.y - Math.min(VH / ZOOM * 0.1, 110))) / 2, hz = Math.round(h * 0.4 - dy * 0.14), mid = w / 2, g = loC;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  const sw = Math.max(S.w, w + 160), top = Math.min(0, hz - S.hz); if (hz > S.hz) { g.fillStyle = '#090922'; g.fillRect(0, 0, w, hz - S.hz + 1); }
+  g.drawImage(O.sky, Math.round(mid - sw / 2 - dx * 0.05), hz - S.hz, sw, S.h);
+  const tall = w < h, at = (f, max, k) => Math.round(mid + clamp(f * w, -max, max) - dx * k);
+  // the ringed planet and a galaxy: side by side on a wide screen, one above the other on a tall one
+  g.drawImage(O.spiral, at(tall ? -0.2 : 0.18, 150, 0.05) - 66, hz - (tall ? 224 : 168)); g.drawImage(O.planet, at(tall ? 0.16 : -0.31, 226, 0.07) - 98, hz - (tall ? 170 : 164));
+  g.drawImage(O.moonA, at(tall ? 0.34 : 0.33, 250, 0.06), hz - (tall ? 62 : 74)); g.drawImage(O.moonB, at(tall ? 0.4 : -0.44, 330, 0.06), hz - (tall ? 206 : 58));
+  // the aurora that never ends
+  g.globalCompositeOperation = 'lighter';
+  for (const [k, sp, a] of [[0, 0.16, 0.3], [1, 0.11, 0.22]]) for (let x = -3; x < w; x += 3) { const q = x + dx * 0.05, y = hz - 176 + k * 26 + Math.sin(q * 0.021 + t * sp + k * 2) * 15 + Math.sin(q * 0.05 - t * sp * 1.6 + k) * 6, f = 0.5 + 0.5 * Math.sin(q * 0.034 + t * 0.22 + k * 3) * Math.sin(q * 0.013 - t * 0.09); g.globalAlpha = a * f; g.drawImage(O.aurora[k], x, Math.round(y), 3, 64); }
+  // stars with long rays
+  for (const f of OW_FLARES) {
+    const x = at(f.x, 420, 0.05), y = hz - f.y, a = 0.45 + 0.55 * Math.sin(t * 0.8 + f.p) ** 2, l = Math.round(f.l * (0.7 + 0.3 * a));
+    g.globalAlpha = 1; g.fillStyle = `rgba(${f.c},${a})`; g.fillRect(x - 1, y - 1, 3, 3); g.fillStyle = '#fff'; g.globalAlpha = a; g.fillRect(x, y, 1, 1);
+    for (let i = 2; i < l; i++) { g.fillStyle = `rgba(${f.c},1)`; g.globalAlpha = a * Math.pow(1 - i / l, 1.6) * 0.8; g.fillRect(x, y - i, 1, 1); g.fillRect(x, y + i, 1, 1); if (i < l / 3) { g.fillRect(x - i, y, 1, 1); g.fillRect(x + i, y, 1, 1); } }
+  }
+  // now and then one falls
+  const sh = (t / 7) % 1, sn = Math.floor(t / 7); if (sh < 0.12 && !REDUCED_MOTION) { const e = sh / 0.12, sx = ((sn * 0.37) % 1) * w, sy = hz - 210 + ((sn * 0.61) % 1) * 70; for (let i = 0; i < 26; i++) { g.globalAlpha = (1 - i / 26) * Math.sin(e * Math.PI); g.fillStyle = '#fff2dc'; g.fillRect(Math.round(sx + e * 130 - i), Math.round(sy + e * 46 - i * 0.36), 1, 1); } }
+  // far islands, one above another on a thread of light
+  const bx = at(tall ? -0.33 : -0.105, 110, 0.12), by = hz + 24 - Math.round(dy * 0.12); g.globalAlpha = 0.55 + 0.12 * Math.sin(t * 1.3); g.drawImage(O.beam, bx - 9, by - 214); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  O.stack.forEach((q, i) => { const y = by - q.y + Math.round(Math.sin(t * 0.7 + i * 1.3) * 1.6); if (q.halo) { g.globalAlpha = 0.85 + 0.15 * Math.sin(t * 1.7 + i); g.drawImage(q.halo, bx - (q.halo.width >> 1), y - q.halo.height + 8); g.globalAlpha = 1; } g.drawImage(q.sp.a, bx - q.sp.ax, y - q.sp.ay); });
+  // the cloud sea, with stone standing out of it
+  PixelOther.ROWS.forEach((r, i) => {
+    const cw = PixelOther.CW, y = Math.round(hz + r.y - dy * r.k * 0.9); if (y > h) return;
+    for (const q of O.crags) if (q.row === i) { const span = w + 260, X = ((q.x * span - dx * r.k) % span + span) % span - 130; g.drawImage(q.sp.a, Math.round(X) - q.sp.ax, y - q.sp.ay + q.dy); }
+    let x = -(((dx * r.k + (REDUCED_MOTION ? 0 : t * r.sp) + i * 210) % cw + cw) % cw); for (; x < w; x += cw) g.drawImage(O.clouds[i], Math.round(x), y);
+  });
+}
+
+// ---- light and dust in the air ----
+function owAir(t, now, O, fl, hov) {
+  const { disc, garden, tree, spires } = OW_ISLES, g = loC, X = x => Math.round(x / 2) - px.ox, Y = y => Math.round(y / 2) - px.oy;
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'lighter';
+  const dot = (x, y, c, a, s = 1) => { if (x < 0 || y < 0 || x > px.w || y > px.h || a <= 0.02) return; g.fillStyle = `rgba(${c},${Math.min(1, a)})`; g.fillRect(x, y, s, s); };
+  // threads of gold falling onto the disc
+  for (let i = 0; i < 11; i++) {
+    const x = X(disc.x) + [-62, -47, -35, -21, -8, 3, 14, 27, 40, 52, 66][i], y1 = Y(disc.y) + ((i * 7) % 5 - 2) * 9; if (x < 0 || x > px.w) continue;
+    const a = 0.1 + 0.16 * (0.5 + 0.5 * Math.sin(t * 0.9 + i * 2.1)); g.fillStyle = `rgba(255,206,120,${a})`; g.fillRect(x, 0, 1, Math.max(0, y1));
+    const k = (t * 0.16 + i * 0.37) % 1, yy = Math.round(y1 * k); for (let j = 0; j < 14; j++) dot(x, yy - j, '255,240,200', 0.75 * (1 - j / 14)); dot(x - 1, y1, '255,226,160', a * 2, 3);
+  }
+  // thin circles of light round the great lotus, and the gems that travel them
+  const gx = X(garden.x), gy = Y(garden.y) - 24, geo = O.geo; g.globalAlpha = 0.34 + 0.1 * Math.sin(t * 0.8); g.drawImage(geo, gx - (geo.width >> 1), gy - (geo.height >> 1)); g.globalAlpha = 1;
+  for (let i = 0; i < 4; i++) { const a = t * 0.16 + i * Math.PI / 2, x = Math.round(gx + Math.cos(a) * 46), y = Math.round(gy + Math.sin(a) * 46); for (let j = -3; j <= 3; j++) { const n = 3 - Math.abs(j) >> 0; g.fillStyle = j < 0 ? 'rgba(190,246,255,0.95)' : 'rgba(96,190,240,0.95)'; g.fillRect(x - (n >> 1), y + j, Math.max(1, n), 1); } }
+  // gold dust drifting from island to island
+  for (const S of OW_STREAMS) {
+    const I = S.I, ax = ISLE.x, ay = ISLE.y - 20, mx = (ax + I.x) / 2, my = Math.min(ay, I.y) - 120 + (I.y > ISLE.y ? 250 : 0);
+    for (const q of S.p) { const k = (q.k + (REDUCED_MOTION ? 0 : t * 0.021)) % 1, m = 1 - k, x = m * m * ax + 2 * m * k * mx + k * k * I.x, y = m * m * ay + 2 * m * k * my + k * k * (I.y - 14), a = Math.sin(k * Math.PI) * (0.35 + 0.6 * Math.sin(t * 2.2 + q.q) ** 2); dot(X(x + Math.sin(t * 0.6 + q.q) * 8), Y(y + q.o + Math.sin(t * 0.9 + q.q * 2) * 6), q.c, a, q.o > 9 ? 2 : 1); }
+  }
+  // drops running off the gold underneath
+  for (const [I, x, y] of [[O.main, ISLE.x, ISLE.y], [O.spires, spires.x, spires.y], [O.disc, disc.x, disc.y], [O.garden, garden.x, garden.y], [O.tree, tree.x, tree.y]]) I.drips.forEach(([a, b], i) => { const k = (t * 0.22 + i * 0.618) % 1; for (let j = 0; j < 5; j++) dot(X(x) + a, Y(y) + b - 10 + Math.round(k * k * 60) - j, '255,214,120', (1 - k) * (1 - j / 5)); });
+  const glow = (x, y, r, rgb, a) => { const q = r / 2, cx = x / 2 - px.ox, cy = y / 2 - px.oy; if (cx < -q || cy < -q || cx > px.w + q || cy > px.h + q) return; const gr = g.createRadialGradient(cx, cy, 0, cx, cy, q); gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(1, `rgba(${rgb},0)`); g.fillStyle = gr; g.fillRect(cx - q, cy - q, q * 2, q * 2); };
+  glow(SPIRIT.x, SPIRIT.y - 40, 110 * fl, '70,140,255', 0.26); glow(RIFT.x, RIFT.y - 50, 130 * fl, '255,150,70', 0.3); glow(disc.x, disc.y - 118 + hov, 170, '255,214,130', 0.42); glow(garden.x, garden.y - 24, 110, '255,190,190', 0.24);
+  for (const s of OW_STONES) glow(s.x, s.y - 26, 46, s.rgb.join(), 0.26 + 0.1 * Math.sin(t * 1.5 + s.x));
+  for (const l of O.lamps) glow(l[0], l[1], 30, '255,200,110', 0.34 + 0.08 * Math.sin(t * 2 + l[0]));
+  const wv = px.w + 20, hv = px.h + 20, wrap = (v, n) => ((v % n) + n) % n - 10;
+  for (const d of OW_DUST) { const x = wrap(Math.round((d.x + Math.sin(t * 0.3 * d.s + d.p) * 26 + t * 4 * d.s) / 2) - px.ox, wv), y = wrap(Math.round((d.y - t * 6 * d.s) / 2) - px.oy, hv), a = 0.15 + 0.6 * (0.5 + 0.5 * Math.sin(t * 0.9 * d.s + d.p * 3)); if (d.k === 2) { dot(x - 1, y, d.c, a); dot(x, y, d.c, a); dot(x + 1, y, d.c, a); dot(x, y - 1, d.c, a); dot(x, y + 1, d.c, a); } else dot(x, y, d.c, a, d.k ? 2 : 1); }
+  g.restore();
+  ctx = loC; pxScreen(loC); ritDrawFx(loC); loC.globalAlpha = 1; loC.globalCompositeOperation = 'source-over';
+}
+
 // ---- inside the church: slate stone under a rose window ----
 // Drawn like the campsite: colours, then what glows, then the light it's all seen by. PixelChurch painted all three.
 const nvCv = document.createElement('canvas'), nvC = nvCv.getContext('2d');
@@ -9551,6 +9621,45 @@ function paintNave() {
   setTimeout(next, 400);
   return () => { while (steps.length) steps.shift()(); return N; };
 }
+// the Otherwhere, painted a piece at a time like the church, after it
+function paintOther() {
+  const Q = PixelOther, P = PixelArt, C = P.C, O = { props: [], lamps: [], P2: { x: 26, y: 16, rx: 34, ry: 20 } }, half = p => [(p.x - ISLE.x) / 2, (p.y - ISLE.y) / 2];
+  const prop = (sp, x, y) => { O.props.push({ sp, x: ISLE.x + x, y: ISLE.y + y }); if (sp.lights) for (const [a, b] of sp.lights) O.lamps.push([ISLE.x + x + a * 2, ISLE.y + y + b * 2]); };
+  const crystal = (c, x, y, s, n, seed) => prop(Q.crystal(c, seed, s, n), x, y), PINK = P.ramp('#7a3a7a', '#c45a90', '#f58aa4', '#ffc0b0', '#fff0dc'), LILAC = P.ramp('#4a3a9a', '#7a5ac8', '#b48cf0', '#dcc4ff', '#ffffff'), CORAL = P.ramp('#8a3050', '#d0506a', '#ff8270', '#ffbc8c', '#fff0c8');
+  const steps = [
+    () => { O.main = Q.mainIsle({ gate: half(RIFT), doors: OW_STAIRS.map(l => half(l[0])) }); },
+    () => { O.pond = Q.galaxy(Q.POND); O.pond2 = Q.galaxy(O.P2); O.spires = Q.spireIsle({ pond: O.P2 }); },
+    () => { O.disc = Q.discIsle(); O.star = Q.star(); O.tree = Q.treeIsle(); },
+    () => { O.garden = Q.gardenIsle(); O.geo = Q.geometry(46); O.gate = Q.gate(); O.well = Q.well(); O.logs = Q.hungLogs(); O.crystals = OW_STONES.map((s, i) => Q.crystal(s.rgb, i + 3, 1, 3 + (i & 1))); },
+    () => { let i = 0; O.stairs = OW_STAIRS.flatMap(l => Q.stairs(l.map(p => [p.x / 2, p.y / 2]))).map(s => Object.assign(s, { i: i++ })); },
+    () => {
+      prop(Q.greatTree(3, C.gold, 0.62), -262, -104); prop(Q.greatTree(5, C.olive, 0.58), 262, -110); prop(Q.greatTree(8, C.gold, 0.42), -294, 74); prop(Q.greatTree(9, C.olive, 0.44), 290, 72);
+      for (const [x, y, s, a, b] of [[-176, -160, 1, 13, 62], [-126, -184, 2, 11, 50], [176, -162, 3, 13, 58], [128, -184, 4, 10, 46], [-600, -150, 5, 11, 54], [-768, -96, 6, 13, 64], [-716, -4, 7, 10, 44]]) prop(P.fir(s, C.blue, a, b, 6), x, y);
+      prop(Q.greatTree(12, C.gold, 1.02, 8), -416, 356);
+    },
+    () => {
+      prop(Q.spires(3, 66, 136), -674, -112); prop(Q.spires(6, 32, 66), -556, -132); prop(Q.spires(7, 24, 42), -748, -54);
+      crystal([176, 140, 255], -536, -104, 0.7, 4, 21); crystal([120, 200, 255], -772, -30, 0.6, 3, 22); crystal([255, 150, 210], -700, 20, 0.5, 3, 23);
+      prop(Q.lotus(1.9, PINK), 384, 398); crystal([90, 220, 230], 280, 372, 1, 4, 31); crystal([120, 150, 255], 488, 352, 1.15, 5, 32); crystal([90, 230, 180], 514, 428, 0.8, 4, 33); crystal([170, 120, 255], 284, 452, 0.9, 4, 34); crystal([110, 200, 255], 432, 484, 0.95, 5, 35);
+      for (const [x, y, s, c] of [[322, 346, 0.7, LILAC], [446, 326, 0.62, CORAL], [530, 384, 0.6, PINK], [250, 416, 0.66, CORAL], [340, 478, 0.72, LILAC], [476, 456, 0.66, PINK], [400, 330, 0.5, LILAC], [-326, 398, 0.5, LILAC], [-478, 410, 0.55, CORAL]]) prop(Q.lotus(s, c), x, y);
+    },
+    () => {
+      O.sky = Q.skyPaint(); O.spiral = Q.spiral(); O.planet = Q.planet(); O.moonA = Q.moon(5, P.ramp('#4a2a5a', '#8a4a6a', '#c87a72', '#f4b48c', '#ffe0b0')); O.moonB = Q.moon(9, P.ramp('#20204e', '#363a7c', '#5a68a8', '#8ea4cc', '#c8d8ea'));
+      O.aurora = [[[70, 255, 206], [120, 110, 255]], [[190, 110, 255], [255, 120, 210]]].map(([a, b]) => { const c = P.canvas(1, 64), g = c.getContext('2d'); for (let y = 0; y < 64; y++) { const k = y / 63, m = P.mix(b, a, k); g.fillStyle = `rgba(${m.map(Math.round).join()},${Math.round(Math.pow(k, 1.5) * (k > 0.88 ? (1 - k) / 0.12 : 1) * 10) / 10})`; g.fillRect(0, y, 1, 1); } return c; });
+    },
+    () => {
+      const RT = [['#1f5a5a', '#2f8a78', '#5cc09a', '#a0ecc0', '#e2ffe6'], ['#4a3a92', '#6a56c0', '#9482e2', '#c6b8fa', '#f2ecff'], ['#7a3088', '#b04ea8', '#e07cc4', '#ffb4e0', '#ffe8f6'], ['#8a3c30', '#c8643c', '#f49a50', '#ffcc7c', '#fff0c0']].map(r => P.ramp(...r));
+      O.stack = [[0, 62, 14, 150, null], [1, 68, 15, 100, [206, 150, 255]], [2, 48, 12, 68, null], [3, 42, 11, 30, [255, 196, 96]]].map(([c, w, h, y, l], i) => ({ sp: Q.miniIsle(RT[c], w, h, i + 2), y, halo: l && Q.halo(c === 1 ? 12 : 9, l) }));
+      const b = O.beam = P.canvas(18, 240), g = b.getContext('2d'); for (let y = 0; y < 240; y++) for (let x = 0; x < 18; x++) { const q = Math.abs(x - 8.5) / 9, k = y / 239, m = k < 0.4 ? P.mix([110, 250, 220], [200, 150, 255], k / 0.4) : k < 0.75 ? P.mix([200, 150, 255], [255, 206, 120], (k - 0.4) / 0.35) : [255, 206, 120]; g.fillStyle = `rgba(${m.map(Math.round).join()},${(q < 0.2 ? 0.8 : q < 0.45 ? 0.42 : 0.16 * (1 - q)) * Math.min(1, y / 40)})`; g.fillRect(x, y, 1, 1); }
+      const haze = [['#a0648e', '#b4749a', '#c888a6', '#dca0b0', '#f0bcbc', '#ffd6c8'], ['#6e4a8c', '#84589a', '#9c6ca8', '#b886b4', '#d8a4be', '#f4c4c4'], ['#4a3878', '#5c4888', '#745c9a', '#9276ac', '#b896bc', '#e0b6c0']].map(r => P.ramp(...r));
+      O.crags = [[1, 0.1, 40, 40, 16, 0], [1, 0.62, 30, 30, 14, 0], [2, 0.86, 46, 62, 24, 1], [2, 0.3, 34, 40, 22, 1], [3, 0.05, 54, 84, 36, 2], [3, 0.72, 44, 62, 36, 2]].map(([row, x, w, h, dy, z], i) => ({ row, x, dy, sp: Q.spires(40 + i, w, h, haze[z], true) }));
+    },
+    ...Q.ROWS.map((r, i) => () => { (O.clouds = O.clouds || [])[i] = Q.cloudStrip(i + 3, r.h, r.r, Q.CLOUDS[i], r.n); })
+  ];
+  const next = () => { if (steps.length) { steps.shift()(); setTimeout(next, 60); } };
+  setTimeout(next, 1100);
+  return () => { while (steps.length) steps.shift()(); return O; };
+}
 const art = (() => {
   const P = PixelArt, prop = (sp, x, y, o = {}) => { const p = Object.assign({ sp, x, y, w: sp.w * 0.8, h: 9 }, o); PROPS.push(p); if (sp.lamp) LAMPS.push({ x: x + sp.lamp[0], y: y + sp.lamp[1] }); return p; };
   TENTS.forEach((T, i) => { prop(P.tent(i), T.x, T.y, { w: 74, h: 16 }); LAMPS.push({ x: T.x - 24, y: T.y - 22, r: 130, g: 40 }); });
@@ -9571,12 +9680,11 @@ const art = (() => {
     graves: GRAVES.map(s => box(g => drawGrave(g, s), s.x, s.y, { l: 20, r: 20, t: 34, b: 10 })),
     stones: RIT_STONES.map((s, i) => P.standingStone(i + 3, RIT_GLYPHS[i])),
     heart: box(g => drawGladeHeart(g), GLADE.x, GLADE.y, { l: 36, r: 40, t: 18, b: 18 }),
-    nave: paintNave(), other: P.toPixels(otherBg, 2, 3),
+    nave: paintNave(), other: paintOther(),
     // things in the church that never move are turned into pixels the first time they're seen
     still: key => (part, draw, x, y, b) => { const k = key + part; let s = still.get(k); if (!s) { s = box(draw, x, y, b); still.set(k, s); } return s; }
   };
 })();
-otherBg.width = otherBg.height = 1;   // only the pixel copies are needed from here on
 const nearBox = (x, y, o, l, r, t, b) => x > o.x - l && x < o.x + r && y > o.y - t && y < o.y + b;
 const world = PixelArt.buildWorld({
   W, H, W0, FIRE, LAKE, DOCK, CHURCH, YARD, GLADE, TRAIL: GLADE_TRAIL, PATHS, TREES, ROCKS, LOG_ANGLES, LOG_R,
