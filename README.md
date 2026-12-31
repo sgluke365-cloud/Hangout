@@ -12,7 +12,7 @@ Friends join from a link or QR code. No accounts, no app install: it runs in any
 | `public/pixel/index.html` | The pixel edition: the same game with a pixel art look, at `/pixel/` |
 | `public/pixel/pixel-art.js` | Draws all the pixel art (trees, ground, tents, characters, fire) when the page loads; no image files |
 | `public/pixel/pixel-church.js` | Draws the inside of the pixel edition's church: the room, its coloured light, columns, pews, altar |
-| `public/pixel/pixel-otherwhere.js` | Draws the pixel edition's Otherwhere: the islands, the galaxy pond, the steps of light, the sky and the cloud sea |
+| `public/pixel/pixel-otherwhere.js` | Draws the pixel edition's Otherwhere: three small islands with a light on, the still pond, the stepping stones, the night sky and the clouds |
 | `public/spirit-brain.js` | Ember, the campfire spirit: its personality, how it's asked things, and its storybook for when there's no AI |
 | `server.js` | Small Node.js server: serves the game, relays players between friends in the same campfire, helps voice connections start, and passes questions for Ember to an AI |
 | `ember-brains.js` | Ember's AI brains (Groq, Gemini, Claude) and switching to the next one when one hits its limit |
